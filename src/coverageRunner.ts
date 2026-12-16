@@ -30,9 +30,10 @@ export async function executeCoverageRunner(
     testNames: string[], cancellation: vscode.CancellationToken, consumer: proc.OutputConsumer
 ): Promise<void> {
     if (!runner || typeof runner !== 'object' || Array.isArray(runner)
-        || Object.keys(runner).some(key => key !== 'command' && key !== 'args')
+        || Object.keys(runner).some(key => key !== 'command' && key !== 'args' && key !== 'batch')
         || typeof runner.command !== 'string' || !runner.command.trim()
-        || (runner.args !== undefined && (!Array.isArray(runner.args) || !runner.args.every(arg => typeof arg === 'string')))) {
+        || (runner.args !== undefined && (!Array.isArray(runner.args) || !runner.args.every(arg => typeof arg === 'string')))
+        || (runner.batch !== undefined && typeof runner.batch !== 'boolean')) {
         throw new Error(localize('coverage.runner.invalid.configuration', 'Invalid coverage runner configuration.'));
     }
 
