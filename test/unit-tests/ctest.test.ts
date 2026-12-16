@@ -316,6 +316,7 @@ suite('CTest test', () => {
             const resultFile = path.join(testing, 'run1', 'Test.xml');
             const contents = fs.readFileSync(getTestResourceFilePath('TestResults.xml'), 'utf8');
             fs.writeFileSync(resultFile, contents);
+            fs.utimesSync(resultFile, new Date(0), new Date(0));
             let incomplete = false;
             const driver = makeDriver(() => {
                 if (incomplete) {
