@@ -69,7 +69,7 @@ suite('CTest test', () => {
                 binaryDir: directory,
                 sourceDir: directory,
                 expansionOptions: { vars: {} },
-                config: { coverageRunner: { command: 'runner', args: ['--option', 'value with spaces'] } },
+                config: { coverageRunner: { command: 'runner', args: ['--option', 'value with spaces'], batch: undefined as boolean | undefined } },
                 getCTestCommandEnvironment: async () => ({ TEST_ENVIRONMENT: 'preset or kit value' }),
                 executeCommand: (_command: string, args: string[], consumer: unknown, options: any) => implementation(args, options, consumer)
             };
