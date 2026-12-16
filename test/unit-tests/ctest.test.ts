@@ -629,7 +629,7 @@ suite('CTest test', () => {
                     ? [['test1', 'test2']]
                     : [['test1'], ['test2']]);
                 const hasParallelArgs = calls.some(call => call.args.some(arg =>
-                    arg === '-j' || /^-j\\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel=')));
+                    arg === '-j' || /^-j\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel=')));
                 expect(hasParallelArgs, JSON.stringify(scenario)).to.equal(scenario.parallel);
             }
         });
@@ -646,9 +646,9 @@ suite('CTest test', () => {
                 map.set(directory, { driver, ctestPath: 'ctest', ctestArgs: ['-T', 'test'], tests });
             });
             sandbox.stub(controller as any, 'getTestNamesForSourceDir').returns(['test1', 'test2']);
-            const execute = sandbox.stub(controller as any, 'runCTestForCoverage').resolves({
-                results: { site: { testing: { test: [{ name: 'test1', status: 'passed' }] } } }, failed: false
-            });
+            const execute = sandbox.stub(controller as any, 'runCTestForCoverage').callsFake(async (_driver: any, _path: string, _args: string[], names: string[]) => ({
+                results: { site: { testing: { test: names.map(name => ({ name, status: 'passed' })) } } }, failed: false
+            }));
             sandbox.stub(controller as any, 'testResultsAnalysis').returns(0);
             await (controller as any).runCTestHelper(tests, { started: () => {}, skipped: () => {} }, cancellation.token,
                 undefined, undefined, undefined, false, undefined, ['test1', 'test2'], undefined, []);
@@ -904,9 +904,9 @@ suite('CTest test', () => {
     test('Find GoogleTest failure patterns in output', () => {
         // Default patterns from package.json
         const defaultPatterns = [
-            { regexp: '(.*?):(\\d+): *(?:error: *)(.*)' },
-            { regexp: '(.*?)\\((\\d+)\\): *(?:error: *)(.*)' },
-            { regexp: '(.*?):(\\d+): *(Failure.*)' }
+            { regexp: '(.*?):(\d+): *(?:error: *)(.*)' },
+            { regexp: '(.*?)\\((\d+)\\): *(?:error: *)(.*)' },
+            { regexp: '(.*?):(\d+): *(Failure.*)' }
         ];
 
         // GoogleTest failure format
