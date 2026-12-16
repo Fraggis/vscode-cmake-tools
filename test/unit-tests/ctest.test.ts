@@ -910,9 +910,9 @@ suite('CTest test', () => {
     test('Find GoogleTest failure patterns in output', () => {
         // Default patterns from package.json
         const defaultPatterns = [
-            { regexp: '(.*?):(\d+): *(?:error: *)(.*)' },
-            { regexp: '(.*?)\\((\d+)\\): *(?:error: *)(.*)' },
-            { regexp: '(.*?):(\d+): *(Failure.*)' }
+            { regexp: '(.*?):(\\d+): *(?:error: *)(.*)' },
+            { regexp: '(.*?)\\((\\d+)\\): *(?:error: *)(.*)' },
+            { regexp: '(.*?):(\\d+): *(Failure.*)' }
         ];
 
         // GoogleTest failure format
