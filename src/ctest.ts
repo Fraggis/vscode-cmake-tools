@@ -1105,7 +1105,7 @@ export class CTestDriver implements vscode.Disposable {
                     const singleTestName = targetTests ? targetTests[0].id : driver.tests[0].id;
                     uniqueCtestArgs = await this.getCTestArgs(uniqueDriver, customizedTask, undefined, singleTestName) || [];
                 } else if (usesTestName && effectiveTestCount > 1) {
-                    log.warning(localize('testName.not.supported.parallel', '${testName} variable in ctest args is not supported when running multiple tests in one batch. The variable will not be expanded.'));
+                    log.warning(localize('testName.not.supported.parallel', '${testName} variable in ctest args is not supported when running multiple tests in one CTest invocation. The variable will not be expanded.'));
                     uniqueCtestArgs = driver.ctestArgs.slice();
                 } else {
                     uniqueCtestArgs = driver.ctestArgs.slice();
@@ -1118,7 +1118,7 @@ export class CTestDriver implements vscode.Disposable {
                 } else if (this.ws.config.ctestAllowParallelJobs) {
                     // Respect either CTest spelling when checking for an existing concurrency option.
                     const hasParallelOption = uniqueCtestArgs.some(arg =>
-                        arg === '-j' || /^-j\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel='));
+                        arg.startsWith('-j') || (runner && (arg === '--parallel' || arg.startsWith('--parallel='))));
                     if (!hasParallelOption) {
                         uniqueCtestArgs.push(`-j${this.ws.config.numCTestJobs}`);
                     }
