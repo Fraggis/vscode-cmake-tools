@@ -994,9 +994,35 @@ export class CTestDriver implements vscode.Disposable {
             }
         }
 
-        if (!this.ws.config.ctestAllowParallelJobs) {
+        const drivers = Array.from(driverMap.values());
+        const shouldRunTestsIndividually = (driver: typeof drivers[number]): boolean => {
+            const runner = coverageErrors !== undefined ? driver.driver.config.coverageRunner : null;
+            return runner ? runner.batch !== true : !this.ws.config.ctestAllowParallelJobs;
+        };
+        const removeCTestParallelArgs = (args: string[]): string[] => {
+            const filtered: string[] = [];
+            for (let i = 0; i < args.length; i++) {
+                const arg = args[i];
+                if (arg === '-j' || arg === '--parallel') {
+                    if (i + 1 < args.length && /^\\d+$/.test(args[i + 1])) {
+                        i++;
+                    }
+                    continue;
+                }
+                if (/^-j\\d+$/.test(arg) || /^--parallel(?:=|$)/.test(arg)) {
+                    continue;
+                }
+                filtered.push(arg);
+            }
+            return filtered;
+        };
+
+        if (drivers.some(shouldRunTestsIndividually)) {
             const usesTestName = this.hasTestNameVariable();
             for (const driver of driverMap.values()) {
+                if (!shouldRunTestsIndividually(driver)) {
+                    continue;
+                }
                 // Sort tests alphabetically by label to match the Test Explorer display order.
                 driver.tests.sort((a, b) => (a.label).localeCompare(b.label));
                 for (const test of driver.tests) {
@@ -1011,8 +1037,10 @@ export class CTestDriver implements vscode.Disposable {
                     const baseArgs = usesTestName
                         ? (await this.getCTestArgs(driver.driver, customizedTask, undefined, test.id) || [])
                         : driver.ctestArgs;
+                    const runner = coverageErrors !== undefined ? driver.driver.config.coverageRunner : null;
+                    const sequentialArgs = runner ? removeCTestParallelArgs(baseArgs) : baseArgs;
                     const superset = this.getTestNamesForSourceDir(driver.driver.sourceDir) || [];
-                    const _ctestArgs = baseArgs.concat('-R', getMinimalRegexFragments(superset, [test.id]).join('|'));
+                    const _ctestArgs = sequentialArgs.concat('-R', getMinimalRegexFragments(superset, [test.id]).join('|'));
 
                     const testResults = await this.runCTestForCoverage(driver.driver, driver.ctestPath, _ctestArgs, [test.id], cancellation, customizedTask, consumer, coverageErrors);
                     if (testResults.failed) {
@@ -1043,12 +1071,17 @@ export class CTestDriver implements vscode.Disposable {
                     }
                 }
             }
-        } else {
+        }
+
+        if (drivers.some(driver => !shouldRunTestsIndividually(driver))) {
             /**
              * For each unique driver (i.e., driver.sourceDir), run the tests.
              */
             const usesTestName = this.hasTestNameVariable();
             for (const driver of driverMap.values()) {
+                if (shouldRunTestsIndividually(driver)) {
+                    continue;
+                }
                 const uniqueDriver: CMakeDriver = driver.driver;
                 const uniqueCtestPath: string = driver.ctestPath;
 
@@ -1072,15 +1105,23 @@ export class CTestDriver implements vscode.Disposable {
                     const singleTestName = targetTests ? targetTests[0].id : driver.tests[0].id;
                     uniqueCtestArgs = await this.getCTestArgs(uniqueDriver, customizedTask, undefined, singleTestName) || [];
                 } else if (usesTestName && effectiveTestCount > 1) {
-                    log.warning(localize('testName.not.supported.parallel', '${testName} variable in ctest args is not supported when running multiple tests in parallel. The variable will not be expanded.'));
+                    log.warning(localize('testName.not.supported.parallel', '${testName} variable in ctest args is not supported when running multiple tests in one batch. The variable will not be expanded.'));
                     uniqueCtestArgs = driver.ctestArgs.slice();
                 } else {
                     uniqueCtestArgs = driver.ctestArgs.slice();
                 }
 
-                // Check if the user (or us programmatically) have already added a -j flag. If not, add it by default for parallel jobs.
-                if (uniqueCtestArgs.filter(arg => arg.startsWith("-j")).length === 0) {
-                    uniqueCtestArgs.push(`-j${this.ws.config.numCTestJobs}`);
+                const runner = coverageErrors !== undefined ? uniqueDriver.config.coverageRunner : null;
+                if (runner && !this.ws.config.ctestAllowParallelJobs) {
+                    // A batch-capable runner may still be asked to run sequentially.
+                    uniqueCtestArgs = removeCTestParallelArgs(uniqueCtestArgs);
+                } else if (this.ws.config.ctestAllowParallelJobs) {
+                    // Respect either CTest spelling when checking for an existing concurrency option.
+                    const hasParallelOption = uniqueCtestArgs.some(arg =>
+                        arg === '-j' || /^-j\\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel='));
+                    if (!hasParallelOption) {
+                        uniqueCtestArgs.push(`-j${this.ws.config.numCTestJobs}`);
+                    }
                 }
 
                 if (targetTests) {
