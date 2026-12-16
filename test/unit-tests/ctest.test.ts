@@ -353,7 +353,7 @@ suite('CTest test', () => {
         test('rejects invalid runner configurations instead of executing CTest directly', async () => {
             const controller = new CTestDriver({} as any);
             const direct = sandbox.stub(controller as any, 'runCTestImpl');
-            for (const invalid of [false, 0, '', [], {}, { command: '' }, { command: 'runner', args: [1] }, { command: 'runner', arg: [] }]) {
+            for (const invalid of [false, 0, '', [], {}, { command: '' }, { command: 'runner', args: [1] }, { command: 'runner', arg: [] }, { command: 'runner', batch: 'true' }]) {
                 const driver = makeDriver(() => {
                     throw new Error('must not start');
                 });
@@ -573,6 +573,7 @@ suite('CTest test', () => {
             const driver = makeDriver(() => {
                 throw new Error('the execution method should be stubbed');
             });
+            driver.config.coverageRunner.batch = true;
             const controller = new CTestDriver({ config: {
                 ctestAllowParallelJobs: true, ctestDefaultArgs: [], ctestArgs: [], numCTestJobs: '2'
             } } as any);
@@ -590,6 +591,69 @@ suite('CTest test', () => {
             expect(execute.calledOnce).to.equal(true);
             expect(execute.firstCall.args[3]).to.deep.equal(['test1', 'test2']);
             expect(execute.firstCall.args[2]).to.include('-R');
+        });
+
+        test('coverage runner batching and CTest parallelism are independent', async () => {
+            const cases = [
+                { batch: false, allowParallel: false, invocations: 2, parallel: false },
+                { batch: false, allowParallel: true, invocations: 2, parallel: false },
+                { batch: true, allowParallel: false, invocations: 1, parallel: false },
+                { batch: true, allowParallel: true, invocations: 1, parallel: true }
+            ];
+            for (const scenario of cases) {
+                const driver = makeDriver(() => {
+                    throw new Error('the execution method should be stubbed');
+                });
+                driver.config.coverageRunner.batch = scenario.batch;
+                const controller = new CTestDriver({ config: {
+                    ctestAllowParallelJobs: scenario.allowParallel, ctestDefaultArgs: [], ctestArgs: [], numCTestJobs: '2'
+                } } as any);
+                const tests = ['test1', 'test2'].map(id => ({ id, label: id, children: { size: 0 } }));
+                sandbox.stub(controller as any, 'fillDriverMap').callsFake(async (_tests, _run, _token, map: any) => {
+                    map.set(directory, { driver, ctestPath: 'ctest', ctestArgs: ['-T', 'test', '-j4', '--parallel=8'], tests });
+                });
+                sandbox.stub(controller as any, 'getTestNamesForSourceDir').returns(['test1', 'test2']);
+                const calls: { args: string[]; names: string[] }[] = [];
+                sandbox.stub(controller as any, 'runCTestForCoverage').callsFake(async (_driver: any, _path: string, args: string[], names: string[]) => {
+                    calls.push({ args, names });
+                    return {
+                        results: { site: { testing: { test: names.map(name => ({ name, status: 'passed' })) } } },
+                        failed: false
+                    };
+                });
+                sandbox.stub(controller as any, 'testResultsAnalysis').returns(0);
+                await (controller as any).runCTestHelper(tests, { started: () => {}, skipped: () => {} }, cancellation.token,
+                    undefined, undefined, undefined, false, undefined, ['test1', 'test2'], undefined, []);
+                expect(calls, JSON.stringify(scenario)).to.have.length(scenario.invocations);
+                expect(calls.map(call => call.names)).to.deep.equal(scenario.batch
+                    ? [['test1', 'test2']]
+                    : [['test1'], ['test2']]);
+                const hasParallelArgs = calls.some(call => call.args.some(arg =>
+                    arg === '-j' || /^-j\\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel=')));
+                expect(hasParallelArgs, JSON.stringify(scenario)).to.equal(scenario.parallel);
+            }
+        });
+
+        test('an omitted batch capability defaults to per-test runner invocations', async () => {
+            const driver = makeDriver(() => {
+                throw new Error('the execution method should be stubbed');
+            });
+            const controller = new CTestDriver({ config: {
+                ctestAllowParallelJobs: true, ctestDefaultArgs: [], ctestArgs: [], numCTestJobs: '2'
+            } } as any);
+            const tests = ['test1', 'test2'].map(id => ({ id, label: id, children: { size: 0 } }));
+            sandbox.stub(controller as any, 'fillDriverMap').callsFake(async (_tests, _run, _token, map: any) => {
+                map.set(directory, { driver, ctestPath: 'ctest', ctestArgs: ['-T', 'test'], tests });
+            });
+            sandbox.stub(controller as any, 'getTestNamesForSourceDir').returns(['test1', 'test2']);
+            const execute = sandbox.stub(controller as any, 'runCTestForCoverage').resolves({
+                results: { site: { testing: { test: [{ name: 'test1', status: 'passed' }] } } }, failed: false
+            });
+            sandbox.stub(controller as any, 'testResultsAnalysis').returns(0);
+            await (controller as any).runCTestHelper(tests, { started: () => {}, skipped: () => {} }, cancellation.token,
+                undefined, undefined, undefined, false, undefined, ['test1', 'test2'], undefined, []);
+            expect(execute.callCount).to.equal(2);
+            expect(execute.getCalls().map(call => call.args[3])).to.deep.equal([['test1'], ['test2']]);
         });
 
         test('debugging bypasses the coverage runner', async () => {
