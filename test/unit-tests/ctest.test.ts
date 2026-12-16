@@ -64,7 +64,7 @@ suite('CTest test', () => {
             fs.rmSync(directory, { recursive: true, force: true });
         });
 
-        function makeDriver(implementation: (args: string[], options: any, consumer: unknown) => any) {
+        function makeDriver(implementation: (args: string[], options: any, consumer: unknown) => any = () => undefined) {
             return {
                 binaryDir: directory,
                 sourceDir: directory,
@@ -95,7 +95,7 @@ suite('CTest test', () => {
 
         test('reports startup and runner process failures', async () => {
             for (const behavior of ['startup', 'process']) {
-                const driver = makeDriver((_args, options) => {
+                const driver = makeDriver(() => {
                     return { result: Promise.resolve({ retc: behavior === 'startup' ? null : behavior === 'process' ? 5 : 0, stdout: '', stderr: behavior }) };
                 });
                 let error: unknown;
@@ -116,7 +116,7 @@ suite('CTest test', () => {
                 finish({ retc: null, stdout: '', stderr: '' });
                 return true;
             });
-            const driver = makeDriver((_args, options) => {
+            const driver = makeDriver(() => {
                 runnerStarted = true;
                 return { child, result: new Promise(resolve => {
                     finish = resolve;
@@ -240,7 +240,7 @@ suite('CTest test', () => {
         });
 
         test('reports runner failures while retaining CTest test results', async () => {
-            const driver = makeDriver((_args, options) => {
+            const driver = makeDriver(() => {
                 const testing = path.join(directory, 'Testing');
                 fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
@@ -258,7 +258,7 @@ suite('CTest test', () => {
         });
 
         test('retains successful test results when the runner fails', async () => {
-            const driver = makeDriver((_args, options) => {
+            const driver = makeDriver(() => {
                 const testing = path.join(directory, 'Testing');
                 fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
@@ -276,7 +276,7 @@ suite('CTest test', () => {
         });
 
         test('retains a completed CTest result when the runner fails after writing its report', async () => {
-            const driver = makeDriver((_args, options) => {
+            const driver = makeDriver(() => {
                 const testing = path.join(directory, 'Testing');
                 fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
@@ -368,7 +368,7 @@ suite('CTest test', () => {
 
         test('continues post-processing for projects unaffected by a runner failure', async () => {
             const otherDir = path.join(directory, 'other');
-            const failedDriver = { ...makeDriver(() => undefined), config: {
+            const failedDriver = { ...makeDriver(), config: {
                 coverageRunner: { command: 'runner' }, preRunCoverageTarget: null, postRunCoverageTarget: 'post', coverageInfoFiles: []
             } };
             const otherDriver = { ...failedDriver, sourceDir: otherDir, config: {
@@ -397,7 +397,7 @@ suite('CTest test', () => {
         });
 
         test('continues ingesting other projects after invalid runner coverage output', async () => {
-            const driver = makeDriver(() => undefined);
+            const driver = makeDriver();
             const otherDriver = { ...driver, config: { coverageRunner: null } };
             const configs = [
                 { project: { sourceDir: directory }, driver, coverageInfoFiles: [path.join(directory, 'missing.info')] },
@@ -415,7 +415,7 @@ suite('CTest test', () => {
         });
 
         test('reports success when runner coverage output is valid', async () => {
-            const driver = makeDriver(() => undefined);
+            const driver = makeDriver();
             const configs = [{ project: { sourceDir: directory }, driver, coverageInfoFiles: [getTestResourceFilePath('lcov.info')] }];
             const published: vscode.FileCoverage[] = [];
             const run = { addCoverage: (coverage: vscode.FileCoverage) => {
@@ -428,7 +428,7 @@ suite('CTest test', () => {
         });
 
         test('propagates coverage processing success and failure', async () => {
-            const driver = { ...makeDriver(() => undefined), config: {
+            const driver = { ...makeDriver(), config: {
                 coverageRunner: { command: 'runner' }, preRunCoverageTarget: null,
                 postRunCoverageTarget: null, coverageInfoFiles: []
             } };
@@ -444,7 +444,7 @@ suite('CTest test', () => {
         });
 
         test('skips post-coverage processing when a runner is cancelled', async () => {
-            const driver = { ...makeDriver(() => undefined), config: {
+            const driver = { ...makeDriver(), config: {
                 coverageRunner: { command: 'runner' }, preRunCoverageTarget: null,
                 postRunCoverageTarget: 'post', coverageInfoFiles: []
             } };
@@ -466,7 +466,7 @@ suite('CTest test', () => {
         });
 
         test('collector failures are surfaced and do not run the post-coverage target', async () => {
-            const driver = { ...makeDriver(() => undefined), config: {
+            const driver = { ...makeDriver(), config: {
                 coverageRunner: { command: 'runner' }, preRunCoverageTarget: null,
                 postRunCoverageTarget: 'post', coverageInfoFiles: []
             } };
