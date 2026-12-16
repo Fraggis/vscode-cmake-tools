@@ -18,7 +18,7 @@ import { ProjectController } from '@cmt/projectController';
 import { extensionManager } from '@cmt/extension';
 import { CMakeProject } from '@cmt/cmakeProject';
 import { handleCoverageInfoFiles } from '@cmt/coverage';
-import { CoverageRunnerError, CoverageRunnerResult, executeCoverageRunner } from '@cmt/coverageRunner';
+import { executeCoverageRunner } from '@cmt/coverageRunner';
 import { CommandResult } from 'vscode-cmake-tools';
 import { FailurePattern, FailurePatternsConfig } from '@cmt/config';
 
@@ -1156,78 +1156,61 @@ export class CTestDriver implements vscode.Disposable {
         const runner = driver.config.coverageRunner;
         const errors = coverageErrors.get(driver.sourceDir) ?? [];
         coverageErrors.set(driver.sourceDir, errors);
+        let previousPath: string | undefined;
+        let previousMtime: number | undefined;
+        let runnerFailed = false;
+        let runnerError: string | undefined;
         try {
-            const previousPath = await this.currentCTestResultsPath(driver);
+            previousPath = await this.currentCTestResultsPath(driver);
             const previousStat = previousPath ? await fs.tryStat(previousPath) : null;
-            let outcome: CoverageRunnerResult | undefined;
-            let runnerFailed = false;
-            try {
-                outcome = await executeCoverageRunner(driver, runner, ctestPath, ctestArgs, testNames,
-                    cancellation, consumer ?? new CTestOutputLogger());
-            } catch (error) {
-                if (cancellation.isCancellationRequested) {
-                    throw error;
-                }
-                if (!(error instanceof CoverageRunnerError)) {
-                    throw error;
-                }
-                if (!error.outcome) {
-                    const message = localize('coverage.runner.failed', 'Coverage runner failed: {0}', String(error));
-                    errors.push(message);
-                    try {
-                        const resultsPath = await this.currentCTestResultsPath(driver);
-                        const currentStat = resultsPath ? await fs.tryStat(resultsPath) : null;
-                        if (resultsPath && currentStat && (resultsPath !== previousPath || !previousStat
-                            || currentStat.mtimeMs !== previousStat.mtimeMs || currentStat.ctimeMs !== previousStat.ctimeMs
-                            || currentStat.size !== previousStat.size)) {
-                            const xml = await parseXmlString<MessyResults>((await fs.readFile(resultsPath)).toString());
-                            if (xml.Site?.Testing?.[0]?.EndTestTime?.[0] && xml.Site.Testing[0].EndDateTime?.[0]) {
-                                return { results: cleanupResultsXml(xml), failed: true, error: message };
-                            }
-                        }
-                    } catch (readError) {
-                        log.warning(localize('coverage.ctest.results.recovery.failed', 'Could not recover CTest results after the coverage runner failed: {0}', String(readError)));
-                    }
-                    return { failed: true, error: message };
-                }
-                runnerFailed = true;
-                errors.push(localize('coverage.runner.failed', 'Coverage runner failed: {0}', String(error)));
-                outcome = error.outcome;
-            }
-            if (!outcome) {
-                return { failed: true };
-            }
-            if (outcome.collectorExitCode !== null && outcome.collectorExitCode !== 0) {
-                errors.push(localize('coverage.collector.failed', 'Coverage collector failed with exit code {0}.', outcome.collectorExitCode));
-            }
-            if (outcome.ctestExitCode === null) {
-                const error = localize('coverage.ctest.not.started', 'The coverage runner could not complete CTest.');
-                errors.push(error);
-                return { failed: true, error };
-            }
-            log.info(localize('ctest.finished.with.code', 'CTest finished with return code {0}', outcome.ctestExitCode));
-            const resultsPath = await this.currentCTestResultsPath(driver);
-            const currentStat = resultsPath ? await fs.tryStat(resultsPath) : null;
-            if (!resultsPath || !currentStat) {
-                const error = localize('coverage.ctest.results.absent', 'CTest did not produce test results during the coverage run.');
-                errors.push(error);
-                return { failed: true, error };
-            }
-            const results = await readTestResultsFile(resultsPath);
-            if (!results) {
-                const error = localize('coverage.ctest.results.invalid', 'CTest produced invalid test results during the coverage run.');
-                errors.push(error);
-                return { failed: true, error };
-            }
-            if (outcome.ctestExitCode !== 0 && !results.site.testing.test.some(test => test.status !== 'passed' && !isDisabledTest(test))) {
-                errors.push(localize('coverage.ctest.failed', 'CTest failed with exit code {0}, without reporting a failing test.', outcome.ctestExitCode));
-            }
-            return { results, failed: runnerFailed || outcome.ctestExitCode !== 0 || outcome.collectorExitCode !== 0 };
+            previousMtime = previousStat?.mtimeMs;
+        } catch (error) {
+            const message = localize('coverage.ctest.results.snapshot.failed', 'Could not inspect existing CTest results before the coverage run: {0}', String(error));
+            errors.push(message);
+            return { failed: true, error: message };
+        }
+
+        try {
+            await executeCoverageRunner(driver, runner, ctestPath, ctestArgs, testNames,
+                cancellation, consumer ?? new CTestOutputLogger());
         } catch (error) {
             if (cancellation.isCancellationRequested) {
                 return { failed: true };
             }
-            const message = localize('coverage.runner.failed', 'Coverage runner failed: {0}', String(error));
+            runnerFailed = true;
+            runnerError = localize('coverage.runner.failed', 'Coverage runner failed: {0}', String(error));
+            errors.push(runnerError);
+        }
+        if (cancellation.isCancellationRequested) {
+            return { failed: true };
+        }
+
+        try {
+            const resultsPath = await this.currentCTestResultsPath(driver);
+            const currentStat = resultsPath ? await fs.tryStat(resultsPath) : null;
+            const isFresh = !!resultsPath && !!currentStat
+                && (resultsPath !== previousPath || previousMtime === undefined || currentStat.mtimeMs !== previousMtime);
+            if (!isFresh || !resultsPath) {
+                const error = localize('coverage.ctest.results.stale', 'CTest did not produce fresh dashboard results during the coverage run.');
+                errors.push(error);
+                return { failed: true, error: runnerError ?? error };
+            }
+
+            const xml = await parseXmlString<MessyResults>((await fs.readFile(resultsPath)).toString());
+            if (!xml.Site?.Testing?.[0]?.EndTestTime?.[0] || !xml.Site.Testing[0].EndDateTime?.[0]) {
+                const error = localize('coverage.ctest.results.incomplete', 'CTest produced incomplete dashboard results during the coverage run.');
+                errors.push(error);
+                return { failed: true, error: runnerError ?? error };
+            }
+            const results = cleanupResultsXml(xml);
+            const testsFailed = results.site.testing.test.some(test => test.status !== 'passed' && !isDisabledTest(test));
+            return { results, failed: runnerFailed || testsFailed };
+        } catch (error) {
+            if (runnerError) {
+                log.warning(localize('coverage.ctest.results.recovery.failed', 'Could not recover CTest results after the coverage runner failed: {0}', String(error)));
+                return { failed: true, error: runnerError };
+            }
+            const message = localize('coverage.ctest.results.invalid', 'Could not read complete CTest dashboard results: {0}', String(error));
             errors.push(message);
             return { failed: true, error: message };
         }

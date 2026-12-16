@@ -75,32 +75,27 @@ suite('CTest test', () => {
             };
         }
 
-        test('passes CTest arguments, environment, directory and selected test names', async () => {
+        test('passes CTest arguments, environment, directory and selected test names without a result file', async () => {
             let captured: { args: string[]; options: any; consumer: unknown } | undefined;
             const driver = makeDriver((args, options, consumer) => {
                 captured = { args, options, consumer };
-                fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT,
-                    JSON.stringify({ ctestExitCode: 8, collectorExitCode: 3 }));
                 return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
             });
             const consumer = { output: () => {}, error: () => {} };
             const outcome = await executeCoverageRunner(driver as any, driver.config.coverageRunner, 'ctest path',
                 ['-R', 'test (one)', '--output-on-failure'], ['test (one)'], cancellation.token, consumer);
-            expect(outcome).to.deep.equal({ ctestExitCode: 8, collectorExitCode: 3 });
+            expect(outcome).to.equal(undefined);
             expect(captured!.args).to.deep.equal(['--option', 'value with spaces', 'ctest path', '-R', 'test (one)', '--output-on-failure']);
             expect(captured!.options.cwd).to.equal(directory);
             expect(captured!.options.environment.TEST_ENVIRONMENT).to.equal('preset or kit value');
             expect(captured!.consumer).to.equal(consumer);
             expect(JSON.parse(captured!.options.environment.CMAKE_TOOLS_COVERAGE_TEST_NAMES)).to.deep.equal(['test (one)']);
-            expect(fs.existsSync(captured!.options.environment.CMAKE_TOOLS_COVERAGE_RESULT)).to.equal(false);
+            expect(captured!.options.environment).not.to.have.property('CMAKE_TOOLS_COVERAGE_RESULT');
         });
 
-        test('reports startup, process, missing and malformed result failures', async () => {
-            for (const behavior of ['startup', 'process', 'missing', 'invalid']) {
+        test('reports startup and runner process failures', async () => {
+            for (const behavior of ['startup', 'process']) {
                 const driver = makeDriver((_args, options) => {
-                    if (behavior === 'invalid') {
-                        fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT, '{"ctestExitCode":0}');
-                    }
                     return { result: Promise.resolve({ retc: behavior === 'startup' ? null : behavior === 'process' ? 5 : 0, stdout: '', stderr: behavior }) };
                 });
                 let error: unknown;
@@ -113,32 +108,31 @@ suite('CTest test', () => {
             }
         });
 
-        test('cancellation terminates the runner and removes the result file', async () => {
+        test('cancellation terminates the runner', async () => {
             let finish: (value: { retc: number | null; stdout: string; stderr: string }) => void = () => {};
-            let resultFile = '';
+            let runnerStarted = false;
             const child = { pid: 123, exitCode: null, signalCode: null };
             const terminate = sandbox.stub(util, 'termProc').callsFake(async () => {
                 finish({ retc: null, stdout: '', stderr: '' });
                 return true;
             });
             const driver = makeDriver((_args, options) => {
-                resultFile = options.environment.CMAKE_TOOLS_COVERAGE_RESULT;
+                runnerStarted = true;
                 return { child, result: new Promise(resolve => {
                     finish = resolve;
                 }) };
             });
             const result = executeCoverageRunner(driver as any, driver.config.coverageRunner, 'ctest', [], [], cancellation.token, {} as any);
             const deadline = Date.now() + runnerStartTimeoutMs;
-            while (!resultFile && Date.now() < deadline) {
+            while (!runnerStarted && Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, 1));
             }
-            expect(resultFile).not.to.equal('');
+            expect(runnerStarted).to.equal(true);
             cancellation.cancel();
             expect(await result).to.equal(undefined);
             expect(terminate.calledOnce).to.equal(true);
             expect(terminate.firstCall.args[0]).to.equal(child);
             expect(terminate.firstCall.args).to.have.length(1);
-            expect(fs.existsSync(resultFile)).to.equal(false);
         });
 
         test('cancellation does not wait indefinitely for inherited output pipes', async () => {
@@ -245,15 +239,13 @@ suite('CTest test', () => {
             expect(direct.callCount).to.equal(2);
         });
 
-        test('reports collector failures while retaining CTest test results', async () => {
+        test('reports runner failures while retaining CTest test results', async () => {
             const driver = makeDriver((_args, options) => {
                 const testing = path.join(directory, 'Testing');
                 fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
                 fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), path.join(testing, 'run1', 'Test.xml'));
-                fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT,
-                    JSON.stringify({ ctestExitCode: 8, collectorExitCode: 7 }));
-                return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
+                return { result: Promise.resolve({ retc: 7, stdout: '', stderr: 'collector failed' }) };
             });
             const errors = new Map<string, string[]>();
             const controller = new CTestDriver({} as any);
@@ -262,19 +254,17 @@ suite('CTest test', () => {
             expect(result.failed).to.equal(true);
             expect(result.results.site.testing.test.find((test: any) => test.name === 'test2').status).to.equal('failed');
             expect(errors.get(directory)).to.have.length(1);
-            expect(errors.get(directory)![0]).to.contain('7');
+            expect(errors.get(directory)![0]).to.contain('collector failed');
         });
 
-        test('retains successful test results when the collector fails', async () => {
+        test('retains successful test results when the runner fails', async () => {
             const driver = makeDriver((_args, options) => {
                 const testing = path.join(directory, 'Testing');
                 fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
                 const results = fs.readFileSync(getTestResourceFilePath('TestResults.xml'), 'utf8').replace('Status="failed"', 'Status="passed"');
                 fs.writeFileSync(path.join(testing, 'run1', 'Test.xml'), results);
-                fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT,
-                    JSON.stringify({ ctestExitCode: 0, collectorExitCode: 7 }));
-                return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
+                return { result: Promise.resolve({ retc: 7, stdout: '', stderr: 'collector failed' }) };
             });
             const errors = new Map<string, string[]>();
             const controller = new CTestDriver({} as any);
@@ -282,17 +272,15 @@ suite('CTest test', () => {
                 cancellation.token, false, undefined, errors);
             expect(result.failed).to.equal(true);
             expect(result.results.site.testing.test.find((test: any) => test.name === 'test1').status).to.equal('passed');
-            expect(errors.get(directory)![0]).to.contain('7');
+            expect(errors.get(directory)![0]).to.contain('collector failed');
         });
 
-        test('retains a completed CTest result when the runner fails after writing a partial report', async () => {
+        test('retains a completed CTest result when the runner fails after writing its report', async () => {
             const driver = makeDriver((_args, options) => {
                 const testing = path.join(directory, 'Testing');
                 fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
                 fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), path.join(testing, 'run1', 'Test.xml'));
-                fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT,
-                    JSON.stringify({ ctestExitCode: 8, collectorExitCode: null }));
                 return { result: Promise.resolve({ retc: 5, stdout: '', stderr: 'collector crashed' }) };
             });
             const errors = new Map<string, string[]>();
@@ -500,14 +488,15 @@ suite('CTest test', () => {
             expect(build.called).to.equal(false);
         });
 
-        test('trusts a completion report when result metadata is unchanged', async () => {
+        test('accepts a fresh completed dashboard report', async () => {
             const testing = path.join(directory, 'Testing');
             fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
             fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
-            fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), path.join(testing, 'run1', 'Test.xml'));
-            const driver = makeDriver((_args, options) => {
-                fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT,
-                    JSON.stringify({ ctestExitCode: 0, collectorExitCode: 0 }));
+            const resultPath = path.join(testing, 'run1', 'Test.xml');
+            fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), resultPath);
+            fs.utimesSync(resultPath, new Date(0), new Date(0));
+            const driver = makeDriver(() => {
+                fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), resultPath);
                 return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
             });
             const errors = new Map<string, string[]>();
@@ -529,7 +518,7 @@ suite('CTest test', () => {
                 "const fs = require('fs');",
                 "const [command, ...args] = process.argv.slice(2);",
                 "const result = cp.spawnSync(command, args, { stdio: 'inherit' });",
-                "fs.writeFileSync(process.env.CMAKE_TOOLS_COVERAGE_RESULT, JSON.stringify({ ctestExitCode: result.status, collectorExitCode: 0 }));"
+                "if (result.error) { console.error(result.error); process.exit(1); }", "process.exit(0);"
             ].join('\n'));
             fs.writeFileSync(path.join(directory, 'CTestTestfile.cmake'), [
                 'add_test(test1 cmake -E true)',
@@ -560,8 +549,6 @@ suite('CTest test', () => {
                 fs.mkdirSync(path.join(testing, tag), { recursive: true });
                 fs.writeFileSync(path.join(testing, 'TAG'), tag);
                 fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), path.join(testing, tag, 'Test.xml'));
-                fs.writeFileSync(options.environment.CMAKE_TOOLS_COVERAGE_RESULT,
-                    JSON.stringify({ ctestExitCode: invocation === 2 ? 8 : 0, collectorExitCode: 0 }));
                 return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
             });
             const controller = new CTestDriver({ config: { ctestAllowParallelJobs: false, ctestDefaultArgs: [], ctestArgs: [] } } as any);
