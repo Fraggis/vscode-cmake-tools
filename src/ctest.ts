@@ -1017,12 +1017,9 @@ export class CTestDriver implements vscode.Disposable {
             return filtered;
         };
 
-        if (drivers.some(shouldRunTestsIndividually)) {
-            const usesTestName = this.hasTestNameVariable();
-            for (const driver of driverMap.values()) {
-                if (!shouldRunTestsIndividually(driver)) {
-                    continue;
-                }
+        const usesTestName = this.hasTestNameVariable();
+        for (const driver of driverMap.values()) {
+            if (shouldRunTestsIndividually(driver)) {
                 // Sort tests alphabetically by label to match the Test Explorer display order.
                 driver.tests.sort((a, b) => (a.label).localeCompare(b.label));
                 for (const test of driver.tests) {
@@ -1070,18 +1067,10 @@ export class CTestDriver implements vscode.Disposable {
                         returnCode = -1;
                     }
                 }
-            }
-        }
-
-        if (drivers.some(driver => !shouldRunTestsIndividually(driver))) {
-            /**
-             * For each unique driver (i.e., driver.sourceDir), run the tests.
-             */
-            const usesTestName = this.hasTestNameVariable();
-            for (const driver of driverMap.values()) {
-                if (shouldRunTestsIndividually(driver)) {
-                    continue;
-                }
+            } else {
+                /**
+                 * For each unique driver (i.e., driver.sourceDir), run the tests.
+                 */
                 const uniqueDriver: CMakeDriver = driver.driver;
                 const uniqueCtestPath: string = driver.ctestPath;
 
