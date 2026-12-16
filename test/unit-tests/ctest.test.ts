@@ -65,11 +65,15 @@ suite('CTest test', () => {
         });
 
         function makeDriver(implementation: (args: string[], options: any, consumer: unknown) => any = () => undefined) {
+            const coverageRunner: { command: string; args: string[]; batch?: boolean } = {
+                command: 'runner',
+                args: ['--option', 'value with spaces']
+            };
             return {
                 binaryDir: directory,
                 sourceDir: directory,
                 expansionOptions: { vars: {} },
-                config: { coverageRunner: { command: 'runner', args: ['--option', 'value with spaces'], batch: undefined as boolean | undefined } },
+                config: { coverageRunner },
                 getCTestCommandEnvironment: async () => ({ TEST_ENVIRONMENT: 'preset or kit value' }),
                 executeCommand: (_command: string, args: string[], consumer: unknown, options: any) => implementation(args, options, consumer)
             };
