@@ -398,6 +398,7 @@
     "cmake-tools.configuration.cmake.coverageRunner.description": "Optional external runner for CTest during Test Explorer coverage runs. See the CMake Tools settings documentation for the required runner protocol.",
     "cmake-tools.configuration.cmake.coverageRunner.command.description": "Executable that implements the coverage runner protocol.",
     "cmake-tools.configuration.cmake.coverageRunner.args.description": "Arguments passed to the runner before the CTest executable and its arguments.",
+    "cmake-tools.configuration.cmake.coverageRunner.batch.description": "Whether the runner supports receiving all selected test names in one CTest invocation. Defaults to false; batching does not enable CTest parallel execution.",
     "cmake-tools.configuration.cmake.useFolderPropertyInBuildTargetDropdown.description": "Controls if the default build target dropdown is grouped by the CMake folder groups.",
     "cmake-tools.configuration.cmake.setBuildTargetSameAsLaunchTarget.description": "When enabled, setting the launch/debug target automatically sets the build target to match. The build target can still be changed independently.",
     "cmake-tools.debugger.pipeName.description": "Name of the pipe (on Windows) or domain socket (on Unix) to use for debugger communication.",
