@@ -81,6 +81,7 @@ suite('CTest test', () => {
                 captured = { args, options, consumer };
                 return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
             });
+            driver.config.coverageRunner.batch = true;
             const consumer = { output: () => {}, error: () => {} };
             const outcome = await executeCoverageRunner(driver as any, driver.config.coverageRunner, 'ctest path',
                 ['-R', 'test (one)', '--output-on-failure'], ['test (one)'], cancellation.token, consumer);
