@@ -40,6 +40,8 @@ export type UseVsDeveloperEnvironment = 'always' | 'never' | 'auto';
 export interface CoverageRunner {
     command: string;
     args?: string[];
+    /** Whether the runner accepts all selected test names in one CTest invocation. */
+    batch?: boolean;
 }
 
 export interface AdvancedTouchBarConfig {
