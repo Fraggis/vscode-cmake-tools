@@ -499,10 +499,12 @@ suite('CTest test', () => {
             fs.mkdirSync(path.join(testing, 'run1'), { recursive: true });
             fs.writeFileSync(path.join(testing, 'TAG'), 'run1');
             const resultPath = path.join(testing, 'run1', 'Test.xml');
-            fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), resultPath);
+            const successfulResults = fs.readFileSync(getTestResourceFilePath('TestResults.xml'), 'utf8')
+                .replace('Status="failed"', 'Status="passed"');
+            fs.writeFileSync(resultPath, successfulResults);
             fs.utimesSync(resultPath, new Date(0), new Date(0));
             const driver = makeDriver(() => {
-                fs.copyFileSync(getTestResourceFilePath('TestResults.xml'), resultPath);
+                fs.writeFileSync(resultPath, successfulResults);
                 return { result: Promise.resolve({ retc: 0, stdout: '', stderr: '' }) };
             });
             const errors = new Map<string, string[]>();
