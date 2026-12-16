@@ -1004,12 +1004,12 @@ export class CTestDriver implements vscode.Disposable {
             for (let i = 0; i < args.length; i++) {
                 const arg = args[i];
                 if (arg === '-j' || arg === '--parallel') {
-                    if (i + 1 < args.length && /^\\d+$/.test(args[i + 1])) {
+                    if (i + 1 < args.length && /^\d+$/.test(args[i + 1])) {
                         i++;
                     }
                     continue;
                 }
-                if (/^-j\\d+$/.test(arg) || /^--parallel(?:=|$)/.test(arg)) {
+                if (/^-j\d+$/.test(arg) || /^--parallel(?:=|$)/.test(arg)) {
                     continue;
                 }
                 filtered.push(arg);
@@ -1118,7 +1118,7 @@ export class CTestDriver implements vscode.Disposable {
                 } else if (this.ws.config.ctestAllowParallelJobs) {
                     // Respect either CTest spelling when checking for an existing concurrency option.
                     const hasParallelOption = uniqueCtestArgs.some(arg =>
-                        arg === '-j' || /^-j\\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel='));
+                        arg === '-j' || /^-j\d+$/.test(arg) || arg === '--parallel' || arg.startsWith('--parallel='));
                     if (!hasParallelOption) {
                         uniqueCtestArgs.push(`-j${this.ws.config.numCTestJobs}`);
                     }
