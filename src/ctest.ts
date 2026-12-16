@@ -1192,8 +1192,12 @@ export class CTestDriver implements vscode.Disposable {
                 && (resultsPath !== previousPath || previousMtime === undefined || currentStat.mtimeMs !== previousMtime);
             if (!isFresh || !resultsPath) {
                 const error = localize('coverage.ctest.results.stale', 'CTest did not produce fresh dashboard results during the coverage run.');
+                if (runnerError) {
+                    log.warning(error);
+                    return { failed: true, error: runnerError };
+                }
                 errors.push(error);
-                return { failed: true, error: runnerError ?? error };
+                return { failed: true, error };
             }
 
             const xml = await parseXmlString<MessyResults>((await fs.readFile(resultsPath)).toString());

@@ -22,9 +22,6 @@ const processCloseTimeoutMs = 5000;
 
 /**
  * Runs one CTest invocation through the configured coverage runner.
- */
-/**
- * Runs one CTest invocation through the configured coverage runner.
  * The runner exit code indicates coverage collection success; CTest test
  * outcomes are read from the fresh dashboard XML report.
  */
