@@ -4242,6 +4242,11 @@
               "items": { "type": "string" },
               "default": [],
               "description": "%cmake-tools.configuration.cmake.coverageRunner.args.description%"
+            },
+            "batch": {
+              "type": "boolean",
+              "default": false,
+              "description": "%cmake-tools.configuration.cmake.coverageRunner.batch.description%"
             }
           }
         },
