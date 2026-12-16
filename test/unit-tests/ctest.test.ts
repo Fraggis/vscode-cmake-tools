@@ -592,6 +592,7 @@ suite('CTest test', () => {
             expect(execute.calledOnce).to.equal(true);
             expect(execute.firstCall.args[3]).to.deep.equal(['test1', 'test2']);
             expect(execute.firstCall.args[2]).to.include('-R');
+            expect(execute.firstCall.args[2]).to.include('-j2');
         });
 
         test('coverage runner batching and CTest parallelism are independent', async () => {
